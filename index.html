@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>AI 降智预警器 · 上下文占用与错误证据仪表盘</title>
+<meta name="description" content="把 AI 对话的上下文占用和实际错误证据放在一起看，只给继续、收束、交接开新对话三档结论。手动填入，不是实时监测。" />
+<style>
+:root{
+--bg:#eceee9; --panel:#f7f8f4; --panel2:#eef0ea; --ink:#16181a; --muted:#5d6468;
+--line:#c9cdc2; --line-soft:#dde0d4; --accent:#e8490f; --green:#1e7a46; --amber:#b26a00; --red:#c62f1d;
+--green-bg:#e2efe4; --amber-bg:#f6ead2; --red-bg:#f7e0da; --track:#d6d9cd;
+--shadow:0 1px 0 rgba(255,255,255,.7) inset, 0 18px 40px rgba(30,34,28,.10);
+--radius:18px;
+}
+html[data-theme="dark"]{
+--bg:#0f1113; --panel:#171a1d; --panel2:#1d2125; --ink:#f0f1ec; --muted:#9aa1a6;
+--line:#33383d; --line-soft:#262b2f; --accent:#ff6a2b; --green:#4cc07a; --amber:#e0a33e; --red:#ff6a55;
+--green-bg:#17301f; --amber-bg:#38290f; --red-bg:#3a1c16; --track:#2c3136;
+--shadow:0 1px 0 rgba(255,255,255,.05) inset, 0 18px 40px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+margin:0; background:var(--bg); color:var(--ink);
+font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+.mono{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.wrap{max-width:1120px;margin:0 auto;padding:20px 20px 56px}
+
+/* ---------- top strip ---------- */
+.topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.snapshot-tag{
+display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1.5px solid var(--accent);
+border-radius:999px;color:var(--accent);font-weight:700;font-size:14px;background:var(--panel);
+}
+.snapshot-tag.dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+.snapshot-meta{color:var(--muted);font-size:13px}
+.topbar.spacer{flex:1}
+.theme-btn{
+min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid var(--line);
+background:var(--panel);font-size:14px;font-weight:600;
+}
+.theme-btn:active{transform:scale(.98)}
+
+/* ---------- verdict ---------- */
+.verdict{
+position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+box-shadow:var(--shadow);padding:22px 24px;margin-bottom:16px;overflow:hidden;
+}
+.verdict::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--tier-color,var(--amber))}
+.verdict-row{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap}
+.verdict-label{font-size:13px;color:var(--muted);margin-bottom:4px}
+.verdict-text{font-size:clamp(34px,6vw,52px);line-height:1.08;font-weight:800;letter-spacing:-.01em;color:var(--tier-color,var(--amber))}
+.verdict-reason{flex:1;min-width:240px;font-size:15px;line-height:1.65;color:var(--ink);padding-bottom:6px}
+.tier-segs{display:flex;gap:6px;margin-top:18px}
+.tier-seg{flex:1;padding:9px 10px;border-radius:10px;background:var(--panel2);color:var(--muted);font-size:13px;font-weight:600;text-align:center;border:1px solid transparent}
+.tier-seg.on[data-tier="1"]{background:var(--green-bg);color:var(--green);border-color:var(--green)}
+.tier-seg.on[data-tier="2"]{background:var(--amber-bg);color:var(--amber);border-color:var(--amber)}
+.tier-seg.on[data-tier="3"]{background:var(--red-bg);color:var(--red);border-color:var(--red)}
+
+/* ---------- panels ---------- */
+.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-bottom:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px;position:relative}
+.panel h2{font-size:16px;margin:0 0 4px;font-weight:700}
+.panel.sub{font-size:13px;color:var(--muted);line-height:1.6;margin:0 0 14px}
+.screw{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--track);box-shadow:inset 0 0 0 1.5px var(--line)}
+.screw::after{content:"";position:absolute;left:1px;right:1px;top:50%;height:1.5px;background:var(--muted);transform:rotate(38deg)}
+.screw.tl{top:12px;left:12px}.screw.tr{top:12px;right:12px}
+
+/* gauge */
+.gauge-box{max-width:520px;margin:6px auto 0;position:relative}
+.gauge-box svg{display:block;width:100%;height:auto}
+.gauge-center{text-align:center;position:absolute;left:0;right:0;bottom:24px;pointer-events:none;width:fit-content;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 20px 10px}
+.gauge-pct{font-size:64px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.gauge-pct small{font-size:26px;font-weight:700;color:var(--muted)}
+.gauge-cap{font-size:13px;color:var(--muted);margin-top:6px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:34px;border-top:1px solid var(--line-soft)}
+.stat{padding:14px 6px 2px;text-align:center}
+.stat +.stat{border-left:1px solid var(--line-soft)}
+.stat.k{font-size:12px;color:var(--muted);margin-bottom:4px}
+.stat.v{font-size:clamp(17px,3.4vw,23px);font-weight:700}
+.stat.v.warn{color:var(--red)}
+.stat.u{font-size:12px;color:var(--muted);font-weight:400}
+
+/* evidence */
+.evidence{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.evidence li{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;line-height:1.6;padding:11px 13px;background:var(--panel2);border-radius:12px}
+.evidence.mark{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:800;margin-top:1px}
+.mark.ok{background:var(--green-bg);color:var(--green)}
+.mark.watch{background:var(--amber-bg);color:var(--amber)}
+.mark.bad{background:var(--red-bg);color:var(--red)}
+.rules{margin-top:18px;border-top:1px dashed var(--line);padding-top:14px}
+.rules h3{font-size:13px;margin:0 0 8px;color:var(--muted);font-weight:700}
+.rules ol{margin:0;padding-left:20px;font-size:13.5px;line-height:1.75;color:var(--muted)}
+.rules li.active{color:var(--ink);font-weight:700}
+
+/* controls */
+.sliders{display:grid;grid-template-columns:1fr 1fr;gap:20px 32px}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:14px;font-weight:600;margin-bottom:8px}
+.ctl.val{display:flex;align-items:center;gap:6px;font-weight:700}
+.ctl input[type="number"]{
+width:104px;min-height:36px;padding:5px 9px;border:1px solid var(--line);border-radius:9px;
+background:var(--panel2);text-align:right;font-size:15px;
+}
+.ctl input[type="range"]{width:100%;height:36px;margin:0;accent-color:var(--accent);cursor:pointer}
+.ctl.hint{font-size:12px;color:var(--muted);margin-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:9px;margin-top:6px}
+.chip{
+display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:9px 14px;border-radius:999px;
+border:1px solid var(--line);background:var(--panel2);font-size:14px;font-weight:600;cursor:pointer;user-select:none;
+}
+.chip input{width:18px;height:18px;margin:0;accent-color:var(--accent);flex:none}
+.chip:has(input:checked){border-color:var(--accent);background:var(--amber-bg);color:var(--ink)}
+.chip.severe:has(input:checked){border-color:var(--red);background:var(--red-bg)}
+.ctl-block{margin-top:22px}
+.ctl-block >.block-label{font-size:14px;font-weight:700;margin-bottom:4px}
+.ctl-block >.block-sub{font-size:12.5px;color:var(--muted);margin-bottom:10px;line-height:1.6}
+
+/* scenarios */
+.scenarios{display:flex;flex-wrap:wrap;gap:9px}
+.scen-btn{
+min-height:44px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);
+background:var(--panel2);font-size:14.5px;font-weight:700;
+}
+.scen-btn:hover{border-color:var(--accent)}
+.scen-btn.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.scen-btn.reset{border-style:dashed;font-weight:600;color:var(--muted)}
+.scen-note{font-size:13px;color:var(--muted);margin-top:12px;line-height:1.65;min-height:20px}
+
+/* handover */
+.handover-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.fields{display:grid;gap:12px}
+.field label{display:block;font-size:13.5px;font-weight:700;margin-bottom:5px}
+.field textarea,.field input[type="text"]{
+width:100%;border:1px solid var(--line);border-radius:11px;background:var(--panel2);
+padding:10px 12px;font-size:14.5px;line-height:1.55;resize:vertical;
+}
+.field textarea{min-height:52px}
+.preview{
+width:100%;min-height:288px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);
+padding:13px 14px;font-size:13.5px;line-height:1.7;resize:vertical;white-space:pre-wrap;
+font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+.btn-row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.primary-btn{
+min-height:46px;padding:11px 22px;border-radius:12px;border:none;background:var(--accent);
+color:#fff;font-size:15px;font-weight:800;
+}
+.primary-btn:active{transform:scale(.98)}
+.ghost-btn{min-height:46px;padding:11px 18px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-size:15px;font-weight:700}
+.copy-state{font-size:13.5px;color:var(--green);font-weight:700;align-self:center;min-height:20px}
+
+footer{margin-top:22px;color:var(--muted);font-size:12.5px;line-height:1.7;text-align:center}
+
+@media (max-width:860px){
+.grid{grid-template-columns:1fr}
+.handover-grid{grid-template-columns:1fr}
+.sliders{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+.wrap{padding:14px 14px 48px}
+.panel,.verdict{padding:18px 16px}
+.gauge-pct{font-size:52px}
+.gauge-center{bottom:16px;padding:6px 16px 8px}
+.stats{margin-top:26px}
+.stat.v{font-size:16px}
+.tier-seg{font-size:12px;padding:8px 4px}
+.verdict-reason{min-width:100%}
+.chip{flex:1 1 calc(50% - 5px);justify-content:flex-start}
+}
+@media (prefers-reduced-motion:reduce){
+*{transition:none!important}
+}
+.needle{transition:transform.55s cubic-bezier(.34,1.4,.5,1)}
+.arc-fill{transition:stroke-dasharray.55s ease, stroke.3s ease}
+
+
+</style>
+</head>
+<body>
+
+
+<main class="wrap">
+<div class="topbar">
+<span class="snapshot-tag"><span class="dot"></span>示例数据，不是实时监测</span>
+<span class="snapshot-meta" id="snapshotMeta">示例数据 · 仪表盘读不到对话，要靠手动填</span>
+<span class="spacer"></span>
+<button class="theme-btn" id="themeBtn" type="button">深色</button>
+</div>
+
+<section class="verdict" id="verdictPanel" aria-live="polite">
+<div class="verdict-row">
+<div>
+<div class="verdict-label">当前结论</div>
+<div class="verdict-text" id="verdictText">继续但收束</div>
+</div>
+<p class="verdict-reason" id="verdictReason"></p>
+</div>
+<div class="tier-segs" role="img" aria-label="三档结论指示">
+<div class="tier-seg" data-tier="1">① 继续</div>
+<div class="tier-seg" data-tier="2">② 继续但收束</div>
+<div class="tier-seg" data-tier="3">③ 整理交接 · 开新对话</div>
+</div>
+</section>
+
+<div class="grid">
+<section class="panel" aria-label="上下文占用仪表">
+<span class="screw tl"></span><span class="screw tr"></span>
+<h2>上下文占用</h2>
+<p class="sub">指针是占用率，红刻度是自动压缩线。占用高不等于变笨——它只说明留给后面内容的余量在变小。</p>
+<div class="gauge-box">
+<svg viewBox="0 0 400 228" role="img" aria-label="半圆仪表盘" id="gaugeSvg">
+<path d="M 40 200 A 160 160 0 0 1 360 200" fill="none" stroke="var(--track)" stroke-width="22" stroke-linecap="round"/>
+<path id="arcFill" class="arc-fill" d="M 40 200 A 160 160 0 0 1 360 200" fill="none" stroke="var(--amber)" stroke-width="22" stroke-linecap="round"/>
+<g id="ticks"></g>
+<g id="compMarker"></g>
+<g id="needle" class="needle" style="transform-origin:200px 200px">
+<polygon points="196.5,200 203.5,200 200,66" fill="var(--ink)"/>
+</g>
+<circle cx="200" cy="200" r="13" fill="var(--ink)"/>
+<circle cx="200" cy="200" r="5" fill="var(--panel)"/>
+</svg>
+<div class="gauge-center">
+<div class="gauge-pct mono"><span id="pctNum">48</span><small>%</small></div>
+<div class="gauge-cap">上下文已占用</div>
+</div>
+</div>
+<div class="stats">
+<div class="stat">
+<div class="k">已用 / 总窗口</div>
+<div class="v mono"><span id="statUsed">96,000</span><span class="u"> / </span><span id="statTotal">200,000</span></div>
+</div>
+<div class="stat">
+<div class="k">自动压缩线</div>
+<div class="v mono" id="statComp">160,000</div>
+</div>
+<div class="stat">
+<div class="k">距压缩还剩</div>
+<div class="v mono" id="statLeft">64,000</div>
+</div>
+</div>
+</section>
+
+<section class="panel" aria-label="判断依据">
+<h2>判断依据</h2>
+<p class="sub">只看能核实的证据，不给模型打智力分。勾选或拖动左边，依据会跟着变。</p>
+<ul class="evidence" id="evidenceList"></ul>
+<div class="rules">
+<h3>判定规则（写在明处）</h3>
+<ol id="rulesList">
+<li data-rule="3">接近或超过压缩线且任务复杂，或同一错误重复，或矛盾／串线／遗漏成簇（≥2 项）→ 整理交接并开新对话</li>
+<li data-rule="2">话题很多（≥6 个）、出现单次错误、单项严重异常，或距压缩线不足 30,000 → 继续但收束</li>
+<li data-rule="1">以上都没有 → 继续</li>
+</ol>
+</div>
+</section>
+</div>
+
+<section class="panel" style="margin-bottom:16px" aria-label="手动调整">
+<h2>手动调整</h2>
+<p class="sub">数字从对话里问 AI 拿到再填；拿不到的别猜，宁可留着示例值。</p>
+<div class="sliders">
+<div class="ctl">
+<label for="usedRange">已用 Token
+<span class="val"><input type="number" id="usedNum" class="mono" min="0" step="1000" aria-label="已用 Token 数值"></span>
+</label>
+<input type="range" id="usedRange" min="0" max="200000" step="1000">
+<div class="hint">当前对话已经吃掉的上下文</div>
+</div>
+<div class="ctl">
+<label for="totalRange">总窗口 Token
+<span class="val"><input type="number" id="totalNum" class="mono" min="50000" step="10000" aria-label="总窗口 Token 数值"></span>
+</label>
+<input type="range" id="totalRange" min="50000" max="1000000" step="10000">
+<div class="hint">模型上下文窗口大小</div>
+</div>
+<div class="ctl">
+<label for="compRange">自动压缩线
+<span class="val"><input type="number" id="compNum" class="mono" min="10000" step="1000" aria-label="自动压缩线数值"></span>
+</label>
+<input type="range" id="compRange" min="10000" max="200000" step="1000">
+<div class="hint">到这条线系统会自动压缩历史</div>
+</div>
+<div class="ctl">
+<label for="topicsRange">话题数量
+<span class="val"><input type="number" id="topicsNum" class="mono" min="1" max="30" step="1" aria-label="话题数量数值"><span class="u" style="color:var(--muted);font-size:13px">个</span></span>
+</label>
+<input type="range" id="topicsRange" min="1" max="30" step="1">
+<div class="hint">这段对话里聊过几件不相干的事</div>
+</div>
+</div>
+
+<div class="ctl-block">
+<div class="block-label">错误证据（有才勾，没有别勾）</div>
+<div class="block-sub">单次答错谁都会；真正值得开新对话的信号是重复犯错、矛盾、串线、遗漏成簇出现。</div>
+<div class="chips" id="errorChips">
+<label class="chip"><input type="checkbox" data-err="single">单次错误（已纠正）</label>
+<label class="chip severe"><input type="checkbox" data-err="repeat">同一错误重复</label>
+<label class="chip severe"><input type="checkbox" data-err="contradiction">前后矛盾</label>
+<label class="chip severe"><input type="checkbox" data-err="forget">忘记已确认指令</label>
+<label class="chip severe"><input type="checkbox" data-err="crosstalk">话题串线</label>
+<label class="chip severe"><input type="checkbox" data-err="omission">遗漏未完成事项</label>
+</div>
+</div>
+</section>
+
+<section class="panel" style="margin-bottom:16px" aria-label="场景模拟">
+<h2>五个场景，点着玩</h2>
+<p class="sub">一键切换不同负载，验证三档结论怎么跳。场景是模拟的，不是你的真实对话。</p>
+<div class="scenarios" id="scenarioBtns">
+<button type="button" class="scen-btn" data-scen="low">低负载</button>
+<button type="button" class="scen-btn" data-scen="topics">话题很多</button>
+<button type="button" class="scen-btn" data-scen="single">单次答错</button>
+<button type="button" class="scen-btn" data-scen="repeat">重复犯错</button>
+<button type="button" class="scen-btn" data-scen="near">接近压缩线</button>
+<button type="button" class="scen-btn reset" data-scen="snapshot">回到示例数据</button>
+</div>
+<p class="scen-note" id="scenNote">当前是示例数据：占用 48%，话题偏多，刚有 1 次单次事实错误，已纠正、未重复。把数字换成你对话里的真实值再判断。</p>
+</section>
+
+<section class="panel" aria-label="交接摘要生成器">
+<h2>交接摘要生成器</h2>
+<p class="sub">真到了第 ③ 档，把这段复制到新对话开头。写时为真，动手前先核对最新状态。</p>
+<div class="handover-grid">
+<div class="fields">
+<div class="field">
+<label for="fGoal">当前目标</label>
+<textarea id="fGoal" rows="2">完成当前项目，并确认下一步交付物</textarea>
+</div>
+<div class="field">
+<label for="fDone">已完成</label>
+<textarea id="fDone" rows="2">已完成需求确认和第一版方案</textarea>
+</div>
+<div class="field">
+<label for="fTodo">待办</label>
+<textarea id="fTodo" rows="2">核对剩余事项，确认截止时间和负责人</textarea>
+</div>
+<div class="field">
+<label for="fDecided">已确认决定</label>
+<textarea id="fDecided" rows="2">结论以原始来源为准；未确认事项不写成事实</textarea>
+</div>
+<div class="field">
+<label for="fNext">下一步</label>
+<textarea id="fNext" rows="2">先完成最关键的一项，再回报证据和结果</textarea>
+</div>
+</div>
+<div>
+<label for="handoverPreview" style="display:block;font-size:13.5px;font-weight:700;margin-bottom:5px">生成结果</label>
+<textarea id="handoverPreview" class="preview" readonly></textarea>
+<div class="btn-row">
+<button type="button" class="primary-btn" id="copyBtn">一键复制</button>
+<button type="button" class="ghost-btn" id="regenBtn">重新生成</button>
+<span class="copy-state" id="copyState" aria-live="polite"></span>
+</div>
+</div>
+</div>
+</section>
+
+<footer>数据只在这张页面里，不保存、不上传，关掉就没了。<br>占用率是余量指标，不是智力指标；答错一次靠复核防，靠仪表盘防不住。<br>本工具不能自动读取任何 AI 对话，数字和错误证据都需要手动填入。</footer>
+</main>
+
+<script>
+(function(){
+"use strict";
+var SNAPSHOT = { used:96000, total:200000, comp:160000, topics:6,
+errors:{ single:true, repeat:false, contradiction:false, forget:false, crosstalk:false, omission:false}};
+var SCENARIOS = {
+low: { used:24000, total:200000, comp:160000, topics:2, errors:{},
+note:"低负载：占用 12%，话题单一，没有错误证据。结论应该是「继续」——这种时候开新对话纯属浪费。"},
+topics: { used:86000, total:200000, comp:160000, topics:12, errors:{},
+note:"话题很多：占用不算高、也没答错，但一屋子事挤在一段对话里。结论「继续但收束」——先把手头这件做完，别再开新话题。"},
+single: { used:96000, total:200000, comp:160000, topics:4, errors:{single:true},
+note:"单次答错：已经纠正、没有重复，不构成开新对话的理由，但值得收束并复核关键结论。"},
+repeat: { used:108000, total:200000, comp:160000, topics:6, errors:{repeat:true, contradiction:true},
+note:"重复犯错：同一错误纠正后又犯，还前后矛盾。这是真信号——整理交接，开新对话，别跟它较劲。"},
+near: { used:150000, total:200000, comp:160000, topics:8, errors:{single:true},
+note:"接近压缩线：距自动压缩只剩 10,000，任务还复杂。与其等系统压缩时丢细节，不如自己写交接、主动开新对话。"},
+snapshot: null
+};
+var ERR_LABEL = {
+single:"单次错误（已纠正）", repeat:"同一错误重复", contradiction:"前后矛盾",
+forget:"忘记已确认指令", crosstalk:"话题串线", omission:"遗漏未完成事项"
+};
+var SEVERE = ["contradiction","forget","crosstalk","omission"];
+
+var state = JSON.parse(JSON.stringify(SNAPSHOT));
+var $ = function(id){ return document.getElementById(id);};
+var fmt = function(n){ return Math.round(n).toLocaleString("zh-CN");};
+
+/* theme */
+var themeBtn = $("themeBtn");
+function setTheme(t){
+document.documentElement.setAttribute("data-theme", t);
+themeBtn.textContent = t === "dark"? "浅色": "深色";
+}
+setTheme(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches? "dark": "light");
+themeBtn.addEventListener("click", function(){
+setTheme(document.documentElement.getAttribute("data-theme") === "dark"? "light": "dark");
+});
+
+/* gauge ticks */
+var NS = "http://www.w3.org/2000/svg";
+function polar(cx, cy, r, frac){ /* frac 0..1 across semicircle */
+var a = Math.PI * (1 - frac);
+return [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+}
+(function buildTicks(){
+var g = $("ticks");
+for (var i = 0; i <= 20; i++){
+var frac = i / 20, major = i % 5 === 0;
+var p1 = polar(200, 200, major? 128: 134, frac);
+var p2 = polar(200, 200, 142, frac);
+var line = document.createElementNS(NS, "line");
+line.setAttribute("x1", p1[0]); line.setAttribute("y1", p1[1]);
+line.setAttribute("x2", p2[0]); line.setAttribute("y2", p2[1]);
+line.setAttribute("stroke", "var(--muted)");
+line.setAttribute("stroke-width", major? 2.4: 1.2);
+line.setAttribute("opacity", major?.85:.45);
+g.appendChild(line);
+if (major){
+var lp = polar(200, 200, 112, frac);
+var text = document.createElementNS(NS, "text");
+text.setAttribute("x", lp[0]); text.setAttribute("y", lp[1] + 4);
+text.setAttribute("text-anchor", "middle");
+text.setAttribute("font-size", "13");
+text.setAttribute("fill", "var(--muted)");
+text.setAttribute("font-family", "ui-monospace, Menlo, monospace");
+text.textContent = String(i * 5);
+g.appendChild(text);
+}
+}
+})();
+
+function drawCompMarker(){
+var g = $("compMarker");
+g.innerHTML = "";
+var frac = Math.min(1, state.comp / state.total);
+var p1 = polar(200, 200, 146, frac), p2 = polar(200, 200, 176, frac);
+var line = document.createElementNS(NS, "line");
+line.setAttribute("x1", p1[0]); line.setAttribute("y1", p1[1]);
+line.setAttribute("x2", p2[0]); line.setAttribute("y2", p2[1]);
+line.setAttribute("stroke", "var(--red)"); line.setAttribute("stroke-width", 3.4);
+line.setAttribute("stroke-linecap", "round");
+g.appendChild(line);
+var lp = polar(200, 200, 192, frac);
+var text = document.createElementNS(NS, "text");
+text.setAttribute("x", Math.max(34, Math.min(366, lp[0])));
+text.setAttribute("y", Math.max(14, lp[1]));
+text.setAttribute("text-anchor", "middle");
+text.setAttribute("font-size", "12.5"); text.setAttribute("font-weight", "700");
+text.setAttribute("fill", "var(--red)");
+text.textContent = "压缩线 " + Math.round(frac * 100) + "%";
+g.appendChild(text);
+}
+
+/* verdict logic */
+function evaluate(){
+var used = state.used, comp = state.comp, topics = state.topics, e = state.errors;
+var left = comp - used;
+var severeCount = SEVERE.filter(function(k){ return e[k];}).length;
+var complex = topics >= 5 || severeCount >= 1 || e.repeat;
+var nearComp = left <= 20000; /* 接近或超过 */
+var tier, reasons = [];
+
+if (e.repeat) reasons.push({m:"bad", t:"同一错误重复出现——纠正无效是最可靠的降智信号。"});
+if (severeCount >= 2) reasons.push({m:"bad", t:"严重异常成簇：" + SEVERE.filter(function(k){return e[k];}).map(function(k){return ERR_LABEL[k];}).join("、") + "，共 " + severeCount + " 项。"});
+if (nearComp && complex) reasons.push({m:"bad", t: left >= 0
+? "距压缩线只剩 " + fmt(left) + " Token，且任务复杂（话题 " + topics + " 个），压缩丢细节的风险在眼前。"
+: "已超过压缩线 " + fmt(-left) + " Token，且任务复杂（话题 " + topics + " 个）。"});
+
+if (reasons.length){
+tier = 3;
+} else {
+if (topics >= 6) reasons.push({m:"watch", t:"话题很多（" + topics + " 个），容易串线；当前话题本身还清楚。"});
+if (e.single) reasons.push({m:"watch", t:"有 1 次单次错误，已纠正、未发现重复——先复核，别急着换对话。"});
+if (severeCount === 1) reasons.push({m:"watch", t:"出现单项严重异常：" + ERR_LABEL[SEVERE.filter(function(k){return e[k];})[0]] + "。再出现一项就升级到交接。"});
+if (left < 30000 && left > 20000) reasons.push({m:"watch", t:"距压缩线不足 30,000 Token（还剩 " + fmt(left) + "），开始收尾。"});
+if (nearComp &&!complex) reasons.push({m:"watch", t:"已接近压缩线（还剩 " + fmt(Math.max(left,0)) + "），但任务简单，收束即可。"});
+tier = reasons.length? 2: 1;
+}
+if (tier === 1){
+reasons.push({m:"ok", t:"占用 " + Math.round(used / state.total * 100) + "%，距压缩线还剩 " + fmt(left) + " Token，余量充足。"});
+reasons.push({m:"ok", t:"话题 " + topics + " 个，没有错误证据。"});
+} else {
+if (!e.repeat && severeCount < 2) reasons.push({m:"ok", t:"未发现同一错误重复，严重异常未成簇。"});
+if (left >= 30000) reasons.push({m:"ok", t:"距压缩线还剩 " + fmt(left) + " Token，余量还够。"});
+}
+return { tier:tier, reasons:reasons, left:left};
+}
+
+var TIER_TEXT = { 1:"继续", 2:"继续但收束", 3:"整理交接，开新对话"};
+var TIER_COLOR = { 1:"var(--green)", 2:"var(--amber)", 3:"var(--red)"};
+var TIER_REASON = {
+1:"余量充足、话题清楚、没有错误证据。放心聊，不用折腾。",
+2:"还能继续，但别再往里塞新话题了。把手头这件做完，关键结论复核一遍。",
+3:"信号已经成簇。别等系统压缩丢细节——用下面的生成器写好交接，主动开新对话。"
+};
+
+function render(){
+var pct = state.total > 0? state.used / state.total: 0;
+var pctClamped = Math.max(0, Math.min(1, pct));
+var ev = evaluate();
+
+$("pctNum").textContent = String(Math.round(pct * 100));
+$("statUsed").textContent = fmt(state.used);
+$("statTotal").textContent = fmt(state.total);
+$("statComp").textContent = fmt(state.comp);
+var leftEl = $("statLeft");
+leftEl.textContent = ev.left >= 0? fmt(ev.left): "已超 " + fmt(-ev.left);
+leftEl.classList.toggle("warn", ev.left < 30000);
+
+var arcLen = Math.PI * 160;
+var arc = $("arcFill");
+arc.setAttribute("stroke-dasharray", (arcLen * pctClamped) + " " + arcLen);
+arc.setAttribute("stroke", TIER_COLOR[ev.tier]);
+$("needle").style.transform = "rotate(" + (-90 + pctClamped * 180) + "deg)";
+drawCompMarker();
+
+$("verdictPanel").style.setProperty("--tier-color", TIER_COLOR[ev.tier]);
+$("verdictText").textContent = TIER_TEXT[ev.tier];
+$("verdictReason").textContent = TIER_REASON[ev.tier];
+document.querySelectorAll(".tier-seg").forEach(function(el){
+el.classList.toggle("on", Number(el.getAttribute("data-tier")) === ev.tier);
+});
+document.querySelectorAll("#rulesList li").forEach(function(el){
+el.classList.toggle("active", Number(el.getAttribute("data-rule")) === ev.tier);
+});
+var marks = { ok:"✓", watch:"!", bad:"✕"};
+$("evidenceList").innerHTML = ev.reasons.map(function(r){
+return '<li><span class="mark ' + r.m + '">' + marks[r.m] + "</span><span>" + r.t + "</span></li>";
+}).join("");
+}
+
+/* controls sync */
+var pairs = [
+{ key:"used", range:"usedRange", num:"usedNum"},
+{ key:"total", range:"totalRange", num:"totalNum"},
+{ key:"comp", range:"compRange", num:"compNum"},
+{ key:"topics", range:"topicsRange", num:"topicsNum"}
+];
+function syncControls(){
+pairs.forEach(function(p){
+var r = $(p.range), n = $(p.num);
+if (p.key === "used" || p.key === "comp") r.max = state.total;
+r.value = state[p.key];
+n.value = state[p.key];
+});
+document.querySelectorAll("#errorChips input").forEach(function(cb){
+cb.checked =!!state.errors[cb.getAttribute("data-err")];
+});
+}
+function clampState(){
+state.total = Math.max(50000, Math.min(1000000, state.total || 200000));
+state.used = Math.max(0, Math.min(state.total, state.used || 0));
+state.comp = Math.max(10000, Math.min(state.total, state.comp || 160000));
+state.topics = Math.max(1, Math.min(30, state.topics || 1));
+}
+function markManual(){
+document.querySelectorAll(".scen-btn").forEach(function(b){ b.classList.remove("on");});
+$("snapshotMeta").textContent = "已手动调整 · 不是实时监测";
+$("scenNote").textContent = "手动调整中。想恢复演示数值，点「回到示例数据」。";
+}
+pairs.forEach(function(p){
+$(p.range).addEventListener("input", function(){
+state[p.key] = Number(this.value); clampState(); syncControls(); render(); markManual();
+});
+$(p.num).addEventListener("change", function(){
+state[p.key] = Number(this.value); clampState(); syncControls(); render(); markManual();
+});
+});
+document.querySelectorAll("#errorChips input").forEach(function(cb){
+cb.addEventListener("change", function(){
+state.errors[cb.getAttribute("data-err")] = cb.checked;
+render(); markManual();
+});
+});
+
+/* scenarios */
+document.querySelectorAll(".scen-btn").forEach(function(btn){
+btn.addEventListener("click", function(){
+var key = btn.getAttribute("data-scen");
+document.querySelectorAll(".scen-btn").forEach(function(b){ b.classList.remove("on");});
+if (key === "snapshot"){
+state = JSON.parse(JSON.stringify(SNAPSHOT));
+$("snapshotMeta").textContent = "示例数据 · 仪表盘读不到对话，要靠手动填";
+$("scenNote").textContent = "当前是示例数据：占用 48%，话题偏多，刚有 1 次单次事实错误，已纠正、未重复。把数字换成你对话里的真实值再判断。";
+} else {
+var s = SCENARIOS[key];
+state = { used:s.used, total:s.total, comp:s.comp, topics:s.topics,
+errors:{ single:false, repeat:false, contradiction:false, forget:false, crosstalk:false, omission:false}};
+Object.keys(s.errors).forEach(function(k){ state.errors[k] = true;});
+btn.classList.add("on");
+$("snapshotMeta").textContent = "场景模拟 · 不是你的真实对话";
+$("scenNote").textContent = s.note;
+}
+clampState(); syncControls(); render();
+});
+});
+
+/* handover */
+function nowStamp(){
+var d = new Date(), pad = function(n){ return (n < 10? "0": "") + n;};
+return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+" " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+function generateHandover(){
+var ev = evaluate();
+var lines = [
+"任务交接 · " + nowStamp(),
+"写时为真、动手前先核对最新状态。",
+"",
+"当前目标：" + ($("fGoal").value.trim() || "（未填）"),
+"已完成：" + ($("fDone").value.trim() || "（未填）"),
+"待办：" + ($("fTodo").value.trim() || "（未填）"),
+"已确认决定：" + ($("fDecided").value.trim() || "（未填）"),
+"下一步：" + ($("fNext").value.trim() || "（未填）"),
+"",
+"对话状态（快照，非实时）：上下文占用约 " + Math.round(state.used / state.total * 100) +
+"%（" + fmt(state.used) + " / " + fmt(state.total) + " Token），距压缩线 " +
+(ev.left >= 0? "还剩 " + fmt(ev.left): "已超 " + fmt(-ev.left)) +
+"，话题 " + state.topics + " 个，结论：" + TIER_TEXT[ev.tier] + "。"
+];
+$("handoverPreview").value = lines.join("\n");
+$("copyState").textContent = "";
+}
+["fGoal","fDone","fTodo","fDecided","fNext"].forEach(function(id){
+$(id).addEventListener("input", generateHandover);
+});
+$("regenBtn").addEventListener("click", generateHandover);
+$("copyBtn").addEventListener("click", function(){
+generateHandover();
+var ta = $("handoverPreview");
+function done(){ $("copyState").textContent = "已复制，粘到新对话开头即可";}
+if (navigator.clipboard && navigator.clipboard.writeText){
+navigator.clipboard.writeText(ta.value).then(done, function(){
+ta.select(); document.execCommand("copy"); done();
+});
+} else {
+ta.select(); document.execCommand("copy"); done();
+}
+});
+
+clampState(); syncControls(); render(); generateHandover();
+})();
+</script>
+</body>
+</html>
